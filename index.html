@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Weaver - Combine Code & Text</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .drag-over {
+            border-color: #4f46e5 !important;
+            background-color: #f5f3ff !important;
+        }
+        .file-item {
+            transition: all 0.2s ease;
+        }
+        .file-item:hover {
+            transform: translateX(4px);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c7d2fe;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a5b4fc;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-900 font-sans">
+
+    <div class="max-w-4xl mx-auto py-10 px-4">
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-extrabold text-slate-900 mb-2">File Weaver</h1>
+            <p class="text-slate-600">Combine up to 70 Python or Text files into one clean document.</p>
+        </header>
+
+        <!-- Drop Zone -->
+        <div 
+            id="drop-zone" 
+            class="border-4 border-dashed border-slate-200 rounded-2xl p-12 text-center bg-white cursor-pointer hover:border-indigo-400 transition-colors relative mb-6"
+        >
+            <input type="file" id="file-input" multiple accept=".py,.txt" class="hidden">
+            <div class="space-y-4">
+                <div class="bg-indigo-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                </div>
+                <div>
+                    <p class="text-xl font-semibold">Click to upload or drag & drop</p>
+                    <p class="text-slate-500 text-sm">Supported: .py, .txt (Max 70 files)</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- File List Control -->
+        <div id="file-list-container" class="hidden space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xl font-bold flex items-center">
+                    Selected Files 
+                    <span id="file-count" class="ml-3 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">0</span>
+                </h2>
+                <div class="flex gap-2">
+                    <button id="clear-btn" class="text-sm text-red-600 hover:text-red-700 font-medium">Clear All</button>
+                </div>
+            </div>
+            
+            <p class="text-xs text-slate-400 italic">Tip: Drag handles to reorder files before merging.</p>
+
+            <div id="file-list" class="bg-white rounded-xl shadow-sm border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                <!-- File items added here -->
+            </div>
+
+            <div class="pt-4">
+                <button 
+                    id="combine-btn" 
+                    class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-xl shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-2"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    Merge and Download Combined File
+                </button>
+            </div>
+        </div>
+
+        <!-- Success Message -->
+        <div id="status-msg" class="hidden mt-4 p-4 rounded-xl text-center font-medium"></div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileList = document.getElementById('file-list');
+        const container = document.getElementById('file-list-container');
+        const combineBtn = document.getElementById('combine-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const countBadge = document.getElementById('file-count');
+        const statusMsg = document.getElementById('status-msg');
+
+        let filesArray = [];
+
+        // UI Helpers
+        const showStatus = (msg, isError = false) => {
+            statusMsg.textContent = msg;
+            statusMsg.className = `mt-4 p-4 rounded-xl text-center font-medium ${isError ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+            statusMsg.classList.remove('hidden');
+            setTimeout(() => statusMsg.classList.add('hidden'), 5000);
+        };
+
+        const updateUI = () => {
+            if (filesArray.length > 0) {
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+            }
+            countBadge.textContent = filesArray.length;
+            renderFileList();
+        };
+
+        // File Handling
+        const processFiles = (files) => {
+            const validExtensions = ['.py', '.txt'];
+            const newFiles = Array.from(files).filter(file => {
+                const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+                return validExtensions.includes(ext);
+            });
+
+            if (filesArray.length + newFiles.length > 70) {
+                showStatus("Limit reached: You can only combine up to 70 files.", true);
+                return;
+            }
+
+            filesArray = [...filesArray, ...newFiles];
+            updateUI();
+        };
+
+        const renderFileList = () => {
+            fileList.innerHTML = '';
+            filesArray.forEach((file, index) => {
+                const item = document.createElement('div');
+                item.className = 'file-item p-4 flex items-center justify-between group cursor-move';
+                item.draggable = true;
+                item.dataset.index = index;
+                
+                item.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <div class="text-slate-400">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd" />
+                            </svg>
+                        </div>
+                        <span class="font-medium truncate text-slate-700">${file.name}</span>
+                        <span class="text-xs text-slate-400">${(file.size / 1024).toFixed(1)} KB</span>
+                    </div>
+                    <button onclick="removeFile(${index})" class="p-1 text-slate-300 hover:text-red-500 transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                `;
+
+                // Drag and Drop Sorting Logic
+                item.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('text/plain', index);
+                    item.classList.add('opacity-50');
+                });
+
+                item.addEventListener('dragend', () => item.classList.remove('opacity-50'));
+
+                item.addEventListener('dragover', (e) => e.preventDefault());
+
+                item.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+                    const toIndex = index;
+                    
+                    if (fromIndex !== toIndex) {
+                        const movedItem = filesArray.splice(fromIndex, 1)[0];
+                        filesArray.splice(toIndex, 0, movedItem);
+                        updateUI();
+                    }
+                });
+
+                fileList.appendChild(item);
+            });
+        };
+
+        window.removeFile = (index) => {
+            filesArray.splice(index, 1);
+            updateUI();
+        };
+
+        // Event Listeners
+        dropZone.onclick = () => fileInput.click();
+        
+        fileInput.onchange = (e) => {
+            processFiles(e.target.files);
+            fileInput.value = ''; // Reset for same-file re-uploads
+        };
+
+        dropZone.ondragover = (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        };
+
+        dropZone.ondragleave = () => dropZone.classList.remove('drag-over');
+
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            processFiles(e.dataTransfer.files);
+        };
+
+        clearBtn.onclick = () => {
+            filesArray = [];
+            updateUI();
+        };
+
+        combineBtn.onclick = async () => {
+            if (filesArray.length === 0) return;
+
+            combineBtn.disabled = true;
+            combineBtn.textContent = 'Processing...';
+
+            let combinedContent = '';
+            const separator = '\n' + '='.repeat(60) + '\n';
+
+            try {
+                for (const file of filesArray) {
+                    const text = await file.text();
+                    combinedContent += `${separator}FILE: ${file.name}${separator}\n${text}\n\n`;
+                }
+
+                const blob = new Blob([combinedContent], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `combined_files_${new Date().getTime()}.txt`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showStatus(`Successfully merged ${filesArray.length} files!`);
+            } catch (err) {
+                showStatus("Error reading files. Ensure they are valid text-based files.", true);
+            } finally {
+                combineBtn.disabled = false;
+                combineBtn.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    Merge and Download Combined File
+                `;
+            }
+        };
+    </script>
+</body>
+</html>
